@@ -10,9 +10,12 @@
   var RETRY_PICTURES = 30000;   // how often to try pictures that failed
 
   var SECTIONS = ['Stats', 'Items', 'Graph', 'Timeline', 'Highest'];
-  var HIGHEST = [
-    ['Souls', 'Souls'], ['Kills', 'Kills'], ['Assists', 'Assists'],
-    ['Damage', 'Player damage'], ['ObjDamage', 'Objective damage'], ['Healing', 'Healing']
+
+  // Every number column: name in the feed, label, and whether it stands out.
+  // Deaths are never marked as a match best.
+  var COLUMNS = [
+    ['Kills', 'Kills', 'strong'], ['Deaths', 'Deaths', ''], ['Assists', 'Assists', ''], ['Souls', 'Souls', 'strong'],
+    ['Damage', 'Player damage', ''], ['ObjDamage', 'Objective damage', ''], ['Healing', 'Healing', '']
   ];
 
   /* ---------------------------- the link ---------------------------- */
@@ -83,6 +86,8 @@
     SECTIONS.forEach(function (s) {
       show[s] = first['Show_' + s] !== 'off' && hidden.indexOf(s.toLowerCase()) < 0;
     });
+    var view = (link.get('view') || first.Page_View || '').toLowerCase();
+    show.GraphView = view === 'graph' && (show.Graph || show.Timeline);
     return { game: isComplete(game) ? game : null, show: show };
   }
 
@@ -184,12 +189,6 @@
     box.style.fontSize = anywhere + 'px';
   }
 
-  function textWidth(node) {
-    var range = document.createRange();
-    range.selectNodeContents(node);
-    return range.getBoundingClientRect().width;
-  }
-
   function picture(className, address, name, working) {
     var box = el('div', className);
     if (working[address]) {
@@ -201,71 +200,69 @@
     return add(box, fitText('', name, 22, 9));
   }
 
-  function teamHeader(game, t) {
-    var side = t === 1 ? 'a' : 'b', prefix = 'T' + t + '_';
-    var won = game.Winner === game[prefix + 'Name'] && !(t === 2 && game.T1_Name === game.T2_Name);
-    var under = add(el('div', 'under'),
-      won ? el('span', 'winner', 'WINNER') : null,
-      el('span', '', game[prefix + 'Souls'] + ' souls'));
-    var kills = add(el('div', 'kills'), el('b', '', game[prefix + 'Kills']), el('span', 'label', 'Kills'));
-    return add(el('div', 'team-head ' + side),
-      add(el('div', 'who'), fitText('name', game[prefix + 'Name'], 58, 30), under), kills);
-  }
-
-  function header(game) {
+  function topLine(game) {
     var logo = el('img');
     logo.src = 'ol-banner.png';
     logo.alt = 'Open Lobby';
-    var center = add(el('div', 'center'), logo, el('div', 'game', game.Game),
+    return add(el('div', 'top'), logo, el('div', 'game', game.Game),
       el('div', 'meta', game.Length + '  ·  ' + (game.Match_ID ? 'Match ID ' + game.Match_ID : 'Match ID not entered')));
-    return add(el('div', 'header'), teamHeader(game, 1), center, teamHeader(game, 2));
   }
 
-  var STATS = [['Souls', 'Souls'], ['Damage', 'Player dmg'], ['ObjDamage', 'Obj dmg'], ['Healing', 'Healing']];
+  function teamBar(game, t) {
+    var prefix = 'T' + t + '_';
+    var won = game.Winner === game[prefix + 'Name'] && !(t === 2 && game.T1_Name === game.T2_Name);
+    return add(el('div', 'bar ' + (t === 1 ? 'a' : 'b')), 
+      add(el('div', 'title'), fitText('name', game[prefix + 'Name'], 46, 26), won ? el('div', 'winner', 'WINNER') : null),
+      el('div', 'total', game[prefix + 'Kills'] + ' kills'), el('div', 'total', game[prefix + 'Souls'] + ' souls'));
+  }
 
-  function statsLine(show, values, className) {
-    var line = el('div', 'stats' + (show.Stats ? '' : ' short'));
-    values.slice(0, show.Stats ? 5 : 1).forEach(function (value, i) {
-      line.appendChild(el('span', i === 0 && className !== 'label' ? 'kda' : className || '', value));
+  // One player's number for a column, as shown.
+  function stat(game, prefix, column) {
+    var part = ['Kills', 'Deaths', 'Assists'].indexOf(column);
+    return part < 0 ? game[prefix + column] || '–' : game[prefix + 'KDA'].split('/')[part];
+  }
+
+  function matchBest(game, column) {
+    var best = 0;
+    [1, 2].forEach(function (t) {
+      for (var p = 1; p <= 6; p++) best = Math.max(best, number(stat(game, 'T' + t + '_P' + p + '_', column)) || 0);
     });
-    return line;
+    return best;
   }
 
   function team(game, show, t, working) {
-    var box = el('div', 'team ' + (t === 1 ? 'a' : 'b'));
-    add(box, add(el('div', 'row cols'), el('div'),
-      statsLine(show, ['K/D/A'].concat(STATS.map(function (s) { return s[1]; })), 'label'),
-      show.Items ? el('div', 'label items-label', 'Items') : null));
+    var columns = COLUMNS.filter(function (c, i) { return i < 3 || show.Stats; });
+    var box = add(el('div', 'team'), teamBar(game, t));
+    var labels = el('div', 'row labels');
+    add(labels, el('div', 'player-label', 'Player'));
+    columns.forEach(function (c) { labels.appendChild(el('div', 'number', c[1])); });
+    if (show.Items) labels.appendChild(el('div', 'items-label', 'Items'));
+    box.appendChild(labels);
+
     for (var p = 1; p <= 6; p++) {
       var prefix = 'T' + t + '_P' + p + '_';
-      var main = add(el('div', 'main'),
-        add(el('div', 'who-line'), fitText('name', game[prefix + 'Name'], 36, 20), fitText('hero', game[prefix + 'Hero'], 22, 14)),
-        statsLine(show, [game[prefix + 'KDA']].concat(STATS.map(function (s) {
-          return game[prefix + s[0]] || '–';
-        }))));
       var row = add(el('div', 'row player'),
-        picture('portrait', game[prefix + 'HeroIcon'], game[prefix + 'Hero'], working), main);
+        picture('portrait', game[prefix + 'HeroIcon'], game[prefix + 'Hero'], working),
+        add(el('div', 'who'), fitText('name', game[prefix + 'Name'], 34, 16), fitText('hero', game[prefix + 'Hero'], 30, 20)));
+      columns.forEach(function (c) {
+        var value = stat(game, prefix, c[0]), best = matchBest(game, c[0]);
+        var isBest = show.Highest && c[0] !== 'Deaths' && best > 0 && number(value) === best;
+        row.appendChild(el('div', 'number ' + c[2] + (isBest ? ' best' : ''), value));
+      });
       if (show.Items) {
         var items = el('div', 'items');
         for (var i = 1; i <= 12; i++) {
           var name = game[prefix + 'Item' + i + '_Name'];
-          items.appendChild(name ? picture('item', game[prefix + 'Item' + i + '_Icon'], name, working) : el('div', 'item empty'));
+          if (name) items.appendChild(picture('item', game[prefix + 'Item' + i + '_Icon'], name, working));
         }
         row.appendChild(items);
       }
       box.appendChild(row);
     }
-    return box;
-  }
-
-  function highest(game, wide) {
-    var box = el('div', 'highest' + (wide ? ' wide' : ''));
-    HIGHEST.forEach(function (h) {
-      var prefix = 'Top_' + h[0] + '_', owner = game[prefix + 'Team'];
-      var side = owner && owner === game.T1_Name ? ' a' : owner && owner === game.T2_Name ? ' b' : '';
-      add(box, add(el('div', 'card' + side), el('div', 'label', h[1]),
-        el('div', 'value', game[prefix + 'Value'] || '–'), fitText('name', game[prefix + 'Name'] || '–', 26, 16)));
-    });
+    // Spare width goes to the player's name.
+    box.style.setProperty('--columns', '62px minmax(0, 1fr) ' + columns.map(function (c) {
+      return { Kills: 60, Deaths: 108, Assists: 112, Souls: 156, Damage: 132, ObjDamage: 150, Healing: 124 }[c[0]] + 'px';
+    }).join(' ') + (show.Items ? ' 528px' : ''));
     return box;
   }
 
@@ -303,11 +300,17 @@
   }
 
   function drawChart(box, game, show) {
+    // Drawn small and enlarged, so its text is as easy to read as the player view.
+    var zoom = 1.8, area = el('div', 'chart-area');
+    area.style.cssText = 'width:' + box.clientWidth / zoom + 'px;height:' + box.clientHeight / zoom + 'px;transform:scale(' + zoom + ')';
+    box.appendChild(area);
+    box = area;
     var W = box.clientWidth, H = box.clientHeight, root = svg('svg', { viewBox: '0 0 ' + W + ' ' + H });
     var blue = '#0090FF', white = '#FFFFFF', navy = '#01032D', line = '#1B2370';
     var left = 150, right = W - 28, end = seconds(game.Length);
     var laneHeight = 27, lanes = show.Timeline ? 3 * laneHeight : 0;
-    var axis = H - 24, plotTop = 36, plotBottom = axis - lanes - (show.Timeline ? 6 : 2);
+    var axis = H - 24, plotTop = show.Graph ? 66 : 40, plotBottom = axis - lanes - (show.Graph ? 32 : 2);
+    var labels = [];
     function x(at) { return left + (right - left) * Math.min(at, end) / end; }
     function colour(name) { return name === game.T1_Name ? blue : name === game.T2_Name ? white : '#9FB4E0'; }
     function put(tag, attributes, text) { return root.appendChild(svg(tag, attributes, text)); }
@@ -325,38 +328,45 @@
     if (show.Graph) {
       var points = series(game, 'Lead', 'Souls').map(function (p) { return { at: p.at, lead: number(p.value) }; })
         .filter(function (p) { return !isNaN(p.lead); });
-      var middle = (plotTop + plotBottom) / 2, biggest = 0;
-      points.forEach(function (p) { biggest = Math.max(biggest, Math.abs(p.lead)); });
-      var round = [1000, 2000, 5000, 10000, 20000, 25000, 50000, 75000, 100000, 150000, 200000, 300000, 500000]
-        .filter(function (n) { return n >= biggest; })[0] || biggest;
-      var y = function (lead) { return middle - lead / round * (plotBottom - plotTop) / 2; };
-      [[round, blue], [0, '#9FB4E0'], [-round, white]].forEach(function (g) {
-        put('line', { x1: left, x2: right, y1: y(g[0]), y2: y(g[0]), stroke: g[0] ? line : '#3A4590', 'stroke-width': g[0] ? 1 : 2 });
-        put('text', { x: left - 10, y: y(g[0]) + 6, 'font-size': 18, 'text-anchor': 'end', style: 'fill:' + g[1] }, thousands(Math.abs(g[0])));
-      });
+      // The scale fits this match: a little space beyond the biggest lead on each side,
+      // and enough on the other side to keep the zero line away from the edge.
+      var up = 0, down = 0;
+      points.forEach(function (p) { up = Math.max(up, p.lead); down = Math.max(down, -p.lead); });
+      var biggest = Math.max(up, down) || 1000;
+      up = Math.max(up * 1.12, biggest * 0.15);
+      down = Math.max(down * 1.12, biggest * 0.15);
+      var y = function (lead) { return plotTop + (up - lead) / (up + down) * (plotBottom - plotTop); };
+      var middle = y(0);
+      var gap = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000]
+        .filter(function (n) { return (up + down) / n <= 6; })[0] || biggest;
+      for (var lead = -Math.floor(down / gap) * gap; lead <= up; lead += gap) {
+        put('line', { x1: left, x2: right, y1: y(lead), y2: y(lead), stroke: lead ? line : '#9FB4E0', 'stroke-width': lead ? 1 : 2.5, 'class': lead ? '' : 'zero' });
+        put('text', { x: left - 10, y: y(lead) + 6, 'font-size': 18, 'text-anchor': 'end', 'class': 'souls', style: 'fill:' + (lead > 0 ? blue : lead < 0 ? white : '#9FB4E0') }, thousands(Math.abs(lead)) + ' souls');
+      }
+      labels.push({ text: game.T1_Name + ' ahead', top: plotTop - 29, colour: blue, left: left + 8, width: right - left - 8, align: 'left' });
+      labels.push({ text: game.T2_Name + ' ahead', top: plotBottom + 2, colour: white, left: left + 8, width: right - left - 8, align: 'left' });
       if (points.length) {
         points.unshift({ at: 0, lead: 0 });
         var path = points.map(function (p, i) { return (i ? 'L' : 'M') + x(p.at) + ' ' + y(p.lead); }).join(' ');
         var area = path + ' L' + x(points[points.length - 1].at) + ' ' + middle + ' L' + x(0) + ' ' + middle + ' Z';
-        [['up', plotTop - 4, blue], ['down', middle, white]].forEach(function (half) {
+        [['up', plotTop - 4, middle, blue], ['down', middle, plotBottom + 4, white]].forEach(function (half) {
           var id = 'clip-' + half[0] + '-' + Math.random().toString(36).slice(2);
-          put('clipPath', { id: id }).appendChild(svg('rect', { x: 0, y: half[1], width: W, height: middle - plotTop + 4 }));
-          put('path', { d: area, fill: half[2], opacity: 0.28, 'clip-path': 'url(#' + id + ')' });
-          put('path', { d: path, fill: 'none', stroke: half[2], 'stroke-width': 4, 'stroke-linejoin': 'round', 'clip-path': 'url(#' + id + ')' });
+          put('clipPath', { id: id }).appendChild(svg('rect', { x: 0, y: half[1], width: W, height: half[2] - half[1] }));
+          put('path', { d: area, fill: half[3], opacity: 0.28, 'clip-path': 'url(#' + id + ')' });
+          put('path', { d: path, fill: 'none', stroke: half[3], 'stroke-width': 4, 'stroke-linejoin': 'round', 'clip-path': 'url(#' + id + ')' });
         });
       } else {
         put('text', { x: (left + right) / 2, y: middle - 8, 'font-size': 22, 'text-anchor': 'middle' }, 'No soul lead data for this game');
       }
     }
 
-    var labels = [];
     if (show.Timeline) {
       var laneTop = axis - lanes;
       var laneNames = [['Mid Boss', '#9FB4E0'], [game.T1_Name, blue], [game.T2_Name, white]];
       laneNames.forEach(function (lane, i) {
         var top = laneTop + i * laneHeight;
         put('rect', { x: left, y: top + 2, width: right - left, height: laneHeight - 4, fill: navy });
-        labels.push({ text: lane[0], top: top, colour: lane[1] });
+        labels.push({ text: lane[0], top: top, colour: lane[1], left: 12, width: 128, align: 'right' });
       });
       put('text', { x: right, y: 26, 'font-size': 18, 'text-anchor': 'end' }, '\u25C6 Objective taken by team');
 
@@ -386,8 +396,8 @@
     box.appendChild(root);
     labels.forEach(function (l) {
       var label = fitText('lane-label', l.text, 19, 13);
-      label.style.cssText = 'position:absolute;left:12px;width:128px;height:' + laneHeight + 'px;top:' + l.top + 'px;color:' + l.colour +
-        ';display:flex;align-items:center;justify-content:flex-end;text-align:right;line-height:1;font-family:"Barlow Condensed",sans-serif;font-weight:600';
+      label.style.cssText = 'position:absolute;left:' + l.left + 'px;width:' + l.width + 'px;height:' + laneHeight + 'px;top:' + l.top + 'px;color:' + l.colour +
+        ';display:flex;align-items:center;justify-content:' + (l.align === 'right' ? 'flex-end' : 'flex-start') + ';text-align:' + l.align + ';line-height:1;font-family:"Barlow Condensed",sans-serif;font-weight:600';
       box.appendChild(label);
     });
   }
@@ -397,37 +407,23 @@
     var stage = el('div', 'stage preparing');
     stage.dataset.game = game.Game;
     stage.dataset.match = game.Match_ID;
-    if (isTest) stage.style.paddingTop = '34px';
+    if (isTest) stage.style.paddingTop = '30px';
 
-    var teams = add(el('div', 'teams'), team(game, show, 1, working), team(game, show, 2, working));
-    var chartOn = show.Graph || show.Timeline, bottom = null, chart = null;
-    if (chartOn || show.Highest) {
-      bottom = el('div', 'bottom');
-      bottom.style.height = (show.Graph ? 256 : show.Highest && chartOn ? 214 : 148) + 'px';
-      if (chartOn) bottom.appendChild(chart = el('div', 'chart'));
-      if (show.Highest) bottom.appendChild(highest(game, !chartOn));
-    }
-    add(stage, header(game), teams, bottom);
+    var chart = null;
+    stage.appendChild(topLine(game));
+    if (show.GraphView) add(stage, teamBar(game, 1), teamBar(game, 2), chart = el('div', 'chart'));
+    else add(stage, team(game, show, 1, working), team(game, show, 2, working));
     if (isTest) add(stage, el('div', 'test-tag', 'TEST  ·  SAMPLE DATA  ·  NOT A REAL MATCH'), el('div', 'test', 'TEST'));
     document.body.appendChild(stage);
 
-    // Taller rows leave room for bigger pictures and numbers.
-    var rowHeight = stage.querySelector('.player').clientHeight;
-    var portrait = Math.min(rowHeight - 6, 132);
-    var itemsWidth = Math.min(6 * (rowHeight - 12) / 2 + 20, show.Stats ? 330 : 470);
-    stage.style.setProperty('--columns', portrait + 'px minmax(0, 1fr)' + (show.Items ? ' ' + itemsWidth + 'px' : ''));
-
-    // One number size for everyone: the biggest that keeps a gap after the widest number.
-    var numbers = Array.prototype.slice.call(stage.querySelectorAll('.player .stats span'));
-    var size = Math.min(48, rowHeight * 0.4);
-    stage.style.setProperty('--stat', size + 'px');
-    while (size > 12 && numbers.some(function (n) { return n.scrollWidth > n.clientWidth || n.firstChild && textWidth(n) > n.clientWidth - 10; })) {
-      size -= 1;
-      stage.style.setProperty('--stat', size + 'px');
-    }
-
     if (chart) drawChart(chart, game, show);
     stage.querySelectorAll('.fit').forEach(fit);
+    // Once the team name fits, trim its box so WINNER sits right beside it.
+    stage.querySelectorAll('.bar .name').forEach(function (box) {
+      var range = document.createRange();
+      range.selectNodeContents(box);
+      box.style.flex = '0 0 ' + (Math.ceil(range.getBoundingClientRect().width) + 2) + 'px';
+    });
     return stage;
   }
 
