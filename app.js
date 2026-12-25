@@ -246,7 +246,7 @@
       var prefix = 'T' + t + '_P' + p + '_';
       var row = add(el('div', 'row player'),
         picture('portrait', game[prefix + 'HeroIcon'], game[prefix + 'Hero'], working),
-        add(el('div', 'who'), fitText('name', game[prefix + 'Name'], isTall(game[prefix + 'Name']) ? 29 : 34, 16), fitText('hero', game[prefix + 'Hero'], 30, 20)));
+        add(el('div', 'who'), fitText('name', game[prefix + 'Name'], isTall(game[prefix + 'Name']) ? 27 : 34, 16), fitText('hero', game[prefix + 'Hero'], 30, 20)));
       columns.forEach(function (c) {
         var value = stat(game, prefix, c[0]), best = matchBest(game, c[0]);
         var isBest = show.Highest && c[0] !== 'Deaths' && best > 0 && number(value) === best;
