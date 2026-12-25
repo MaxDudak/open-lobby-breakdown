@@ -407,7 +407,7 @@
     var stage = el('div', 'stage preparing');
     stage.dataset.game = game.Game;
     stage.dataset.match = game.Match_ID;
-    if (isTest) stage.style.paddingTop = '30px';
+    if (isTest) stage.style.padding = '26px 28px 4px';
 
     var chart = null;
     stage.appendChild(topLine(game));
